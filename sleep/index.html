@@ -859,7 +859,10 @@ body.simple { font-size: 19px; }
     return a - target;
   };
   const settleOf = (e) => { const lo = eveMin(e.lightsOut), a = eveMin(e.actual); if (lo === null || a === null) return null; const d = a - lo; return d >= 0 && d <= 180 ? d : null; };
-  const napLenOf = (e) => { if (e.napMode === "no") return 0; const s = toMin(e.napStart), n = toMin(e.napEnd); return e.napMode === "yes" && s !== null && n !== null && n > s ? n - s : null; };
+  // A day with no nap logged counts as her usual: with a usual nap of 0, that's a no-nap day.
+  const napLogged = (e) => e.napMode === "no" || (!!e.napSet && (e.napMode === "yes" || e.napMode === "now"));
+  const noNapDay = (e) => e.napMode === "no" || (!napLogged(e) && !stdNap());
+  const napLenOf = (e) => { if (noNapDay(e)) return 0; if (!napLogged(e)) return null; const s = toMin(e.napStart), n = toMin(e.napEnd); return e.napMode === "yes" && s !== null && n !== null && n > s ? n - s : null; };
   const earlyWake = (w) => w !== null && w < EARLY_WAKE;
   const toHHMM = (m) => { m = ((m % 1440) + 1440) % 1440; return pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
   const morningAfter = (k) => state.log[nextKey(k)] || null;
@@ -876,12 +879,12 @@ body.simple { font-size: 19px; }
       const st = settleOf(e);
       if (isLate(e)) {   // late nights don't judge bedtime, but how long she took to settle still counts
         p.lateN++;
-        if (st !== null) { p.settles.push(st); (e.napMode === "no" ? p.noNapSet : p.napSet).push(st); }
+        if (st !== null) { p.settles.push(st); (noNapDay(e) ? p.noNapSet : p.napSet).push(st); }
         continue;
       }
       p.counted++;
       if (st !== null) {
-        p.settles.push(st); (e.napMode === "no" ? p.noNapSet : p.napSet).push(st);
+        p.settles.push(st); (noNapDay(e) ? p.noNapSet : p.napSet).push(st);
         if (st >= LONG_SETTLE) { p.longN++; if (e.stall) p.longStallN++; }
       }
       const nx = morningAfter(k), w = nx ? toMin(nx.wake) : null, a = eveMin(e.actual);
@@ -1492,6 +1495,7 @@ body.simple { font-size: 19px; }
       const parts = [];
       if (e.wake) parts.push("Woke " + fmt(toMin(e.wake)) + (e.mood ? `, ${e.mood}` : ""));
       if (e.napMode === "no") parts.push("No nap");
+      else if (noNapDay(e)) parts.push("No nap (usual)");
       else if (e.napStart && e.napEnd && e.napMode === "yes" && e.napSet) parts.push(`Nap ${fmt(toMin(e.napStart))}–${fmt(toMin(e.napEnd))}`);
       const pl = plannedLightsOf(e);
       if (typeof e.planned === "number") parts.push(`Planned lights out ${pl !== null ? fmt(pl) : "–"}, asleep ${fmt(e.planned)}`);
@@ -1520,7 +1524,7 @@ body.simple { font-size: 19px; }
       }
       if (k !== day) {   // today's nap is edited in Today; past days here
         const napSel = document.createElement("select"); napSel.setAttribute("aria-label", "Nap, " + dayLabel(k));
-        [["", "Not logged"], ["no", "No nap"], ["yes", "Napped"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; napSel.appendChild(o); });
+        [["", stdNap() ? "Not logged" : "Not logged (no nap)"], ["no", "No nap"], ["yes", "Napped"]].forEach(([v, l]) => { const o = document.createElement("option"); o.value = v; o.textContent = l; napSel.appendChild(o); });
         const logged = e.napMode === "no" ? "no" : e.napMode === "yes" && e.napSet ? "yes" : "";
         napSel.value = logged;
         const ns = document.createElement("input"), ne = document.createElement("input");
@@ -1981,6 +1985,7 @@ body.simple { font-size: 19px; }
     if (cur.napMode === "now") set("stepNap", "now", `${fmt(toMin(cur.napStart))}`, $("wakeBy").hidden ? "Napping now" : `Napping now · wake her~ by ${$("wakeByTime").textContent}`);
     else if (cur.napMode === "no") set("stepNap", "done", "None", "No nap today");
     else if (cur.napSet && toMin(cur.napStart) !== null && toMin(cur.napEnd) !== null) set("stepNap", "done", `${fmtShort(toMin(cur.napStart))}–${fmtShort(toMin(cur.napEnd))}`, dur(toMin(cur.napEnd) - toMin(cur.napStart)));
+    else if (!stdNap()) set("stepNap", "done", "None", "No nap, as usual. Tap if she naps");
     else set("stepNap", "todo", "–", "Not logged yet");
     // Routine
     if (!plan) { ["stepDinner", "stepDigest", "stepBath", "stepDress", "stepBooks", "stepLights", "stepAsleep"].forEach((id) => set(id, "plan")); return; }
